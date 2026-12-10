@@ -121,7 +121,7 @@ npm run dev
 
 2026-11-01 已完成单仓库独立交付拆分和服务器首次网关切换：`frontend/`、`backend/` 使用各自构建上下文、CI、镜像 publisher 和 digest 激活入口。单端发布或回滚不拉取、不重建另一端；共享配置仍要求双端和完整网关联调。服务器 80/48080 由独立 gateway 承接，新前端已部署，原后端容器、数据库卷及 `.env` 保留；发布与分端部署开关已开启，Watchtower 保持停止。
 
-运行状态是带日期的快照，完整 digest、Actions、单端重建和未验收范围见[部署状态](docs/deployment-status.md)。五个课程模块的 `501 / FEATURE_NOT_IMPLEMENTED` 属于尚未完成的业务，SQLite/MySQL 业务验收失败及其发布影响见[业务门禁](docs/ci-cd.md#业务门禁)，不能据此判断服务器数据库损坏。App 客户端由其他成员实现，本仓库保留独立后端 API/Token 接口边界；独立域名浏览器配置见[环境变量](docs/environment.md)。请先阅读：
+运行状态是带日期的快照，完整 digest、Actions、单端重建和未验收范围见[部署状态](docs/deployment-status.md)。SQLite/MySQL 业务验收范围和发布门禁见[CI/CD](docs/ci-cd.md#业务门禁)。Android 客户端见 [Android README](migration-to-anroid/README.md)，服务端接口见 [App API](docs/app-api.md)；独立域名浏览器配置见[环境变量](docs/environment.md)。请先阅读：
 
 - [单仓库独立交付与单服务 digest 回滚](docs/split-delivery.md)
 - [部署与运维总览](docs/deployment.md)

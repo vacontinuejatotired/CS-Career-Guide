@@ -73,9 +73,7 @@ PR #50的历史本地离线验证：发布脚本24项通过；全部CI工具106�
 
 Platform documentation 继续以 PR base / push before 的归属表为准检查模块文档和 acceptance-record。交付编排 ci-cd.yml 仅在前后端既有测试 Job 与基线保持一致时被区分；修改测试命令、跳过条件、continue-on-error 或删除测试仍进入原完整业务门禁。业务代码、公共契约、固定测试/验收规则和未知 workflow 仍按原规则选择 complete。普通前端静态变更不启动 SQLite/MySQL 业务 runner，前端模块路径仍触发原业务验收。混入业务文件不会因同时有交付文件而被豁免。
 
-最初拆分 PR 修改了检查器与 career-platform.yml，因此该批改动需要六份实施记录及原全部业务验收。当时五模块均为501骨架；截至b127df1，evaluation的question任务及records/rag已有实现，完整all仍因catalog/resume和integration前置步骤失败。不能靠降低固定测试标准使发布通过，交付验证和业务完成继续分开记录。
-
-### 文档门禁常见失败与本次范围（2026-11-10）
+### 文档门禁常见失败
 
 - 共享归属路径变更要求00至05六份实施文档全部在变更集合中；只补负责模块的说明不够。
 - 每份要求文档的最后一个acceptance-record必须是有效JSON，包含commit、command、result、environment、scope、limitations、evidence；commit须实际SHA，可加“ + dirty”。非首次骨架result仅允许passed或failed，partial_pass不合法。
@@ -96,7 +94,7 @@ Platform documentation 继续以 PR base / push before 的归属表为准检查�
 | 普通前端静态资源、非业务交付脚本 | 按路径不启动完整业务验收；交付共享改动仍需双端镜像和网关联调 |
 | 普通后端代码 | 可启动 SQLite/MySQL scaffold；具体 complete 选择以报告为准，不无条件跑五模块 |
 | 五模块归属路径（含对应前端页面） | 运行选中的模块 complete；该模块 501 失败会阻止本次选中组件发布 |
-| 公共契约、固定验收规则、未知 workflow 等共享归属路径 | 运行原全模块 complete；当前未完成业务会使门禁和对应发布失败 |
+| 公共契约、固定验收规则、未知 workflow 等共享归属路径 | 运行原全模块 complete；业务验收失败时对应发布受阻 |
 
 这些失败不停止已部署容器，也不要求切换服务器数据库。用户接受既有失败后合并的授权适用于本轮交付拆分，不自动放行未来业务发布；对应业务实现应保留固定验收并让其转绿。
 
@@ -122,23 +120,7 @@ ACR_REGISTRY/ACR_NAMESPACE 仅 publisher 从 Variables 或同名 Secrets 读取�
 
 常见问题：UTF-16 源改路径后转换失败时检查 backend/requirements.txt；旧 Dockerfile 根路径必须移除；gateway 缺失/前端仍有端口或共享卷时新同步拒绝；只设置旧总同步开关不会触发新分端部署；完整业务 501 失败应作为业务未完成处理，不能改成通过。
 
-## 2026-11-15 发布可观测性与有界等待（本地候选）
-
-`ci/release_images.py` 的Docker调用新增安全阶段日志：操作开始/完成耗时、每15秒心跳，按组件/tag标明load、tag、push和digest阶段并记录归档MiB。不回显命令参数或原始Docker输出（避免注册表/凭据等细节），完整输出仅保存在未命名临时文件供digest解析，不上传。push预算900秒、load/save各300秒、其他调用120秒；超时终止并回收CLI进程，以失败返回，不盲目重试或自动推进latest。终止CLI不能保证远端没有已经接受某层或tag，失败不能当发布完成；Docker daemon后台进度需独立排查。
-
-归档加载/身份校验失败也写complete=false发布记录，后续部署仍严格要求complete=true和digest，标签顺序与身份校验不变。未改测试选择、依赖、跳过条件或发布门禁。本轮前后端分层优化见[镜像说明](docker-images.md)；不删资源或缩减联调。
-
-历史对照：运行43707331495已完成前端镜像build步骤98秒、后端依赖安装75秒、后端镜像build21秒、真实网关联调169秒；前端发布长期停在无实时输出的Docker阶段，尚无精确网络/层级吞吐证据，不把跨境带宽推测当已证实根因。新日志和超时仅适用于包含修改后的提交，不会改变已运行任务。
-
-本地验证（10a43e3 + dirty，Windows隔离测试）：`python -m unittest discover -s ci -p 'test_*.py' -q` 共97项，83通过、14项POSIX环境测试跳过；其中发布工具/门禁18项与新增镜像层结构2项通过，覆盖心跳脱敏、超时终止回收、非零返回、load失败回执、身份/digest/组件边界。`git diff --check`通过。未执行本机Docker、真实ACR、Actions或部署；日志在本机忽略路径 `output/delivery-optimization-tests.log`，提速效果尚未实测。
-
-## 2026-11-15 测试与镜像并行（候选，远程待验证）
-
-本地验证（5139334 + dirty）：交付工具97项，83通过、14项Windows不支持的POSIX测试跳过；另与HEAD解析后逐Job对比，除两个image Job外其他Job完全一致，既有workflow_delivery_only判定通过，git diff --check通过。日志：本机忽略路径output/parallel-build-tests.log。本机未运行Docker或部署。
-
-前后端image不再等待对应test，测试Job的命令、条件、依赖和全部检查不变。镜像构建/冒烟/归档无注册表凭据、push=false；属于提前计算，测试失败可能浪费构建与联调资源，但不能发布。两个publisher仍显式等待自身test/image、delivery-checks、platform-gates及双端场景的integration；失败、取消或跳过测试均拒绝发布，release-summary仍要求测试结果正确。没有修改业务门禁、部署锁或健康条件。
-
-对照master运行43710381354（5139334）：后端test126秒后才开始image185秒，integration207秒，总墙钟736秒。并行可去掉其中一部分串行等待，理论上限接近测试耗时，但受runner容量、冷缓存、归档和网络影响，不承诺固定提速；GitHub各job/step开始结束时间是后续实测依据。测试失败时预构建镜像的归档只代表镜像冒烟通过，不等于整个版本已通过验收。远程CI/发布证据需分别确认，不能用旧运行的绿色替代候选验证。
+发布日志、超时与重试见[推送超时恢复](#2026-11-16-推送超时恢复)。初期性能对照与隔离测试见[流水线历史](archive/2026-ci-delivery-history.md)。
 
 ## 缓存与耗时定位
 
@@ -162,23 +144,8 @@ master 运行 `43734055975`（`6046f16`）首次前端 SHA 标签推送达到900
 
 2026-11-01 最终安装与独立审计成功后，发布总开关和三项分端部署开关已开启。实际 digest、单端重建、保留后端与验收边界见[部署状态](deployment-status.md)；不能把启用开关理解为已经重新发布/部署 backend。
 
+## 后端与前端回归入口
 
-## 2026-11-09 检索演示离线回归
+后端隔离回归执行 `test_text_retrieval.py`、`test_retrieval_demo.py`、`test_interview*.py`、`test_rag_feedback.py`、`test_json_gateway.py` 以及 evaluation、records、rag、resume 和 records runtime 的 Django 测试。前端执行 `node --test tests/*.test.mjs`；容器冒烟检查 VAD 模型可读取。完整命令以 [workflow](../.github/workflows/ci-cd.yml) 为准。
 
-后端测试任务增加 `test_text_retrieval.py` 和 `test_retrieval_demo.py`，验证真实文本策略和演示接口鉴权、输入校验、来源、许可过滤，接口测试禁止数据库访问。原业务固定 complete 测试、所有跳过条件及发布依赖不变。手动发布按既有 workflow_dispatch 规则计算空业务差异，可能跳过完整业务验收；这仅用于用户明确授权的半成品演示发布，不能报告为业务验收通过。
-
-
-## 2026-11-09 前端独立激活条件修复
-
-手动前端发布运行42579875709已成功发布镜像，但前端激活因上游依赖链中未选中后端的skipped状态被GitHub隐式success条件跳过。前端deploy条件增加`always() && !cancelled()`，仍严格要求frontend publisher成功、本fork/master、非PR及原部署开关；不改变业务门禁、后端部署或测试Job。修复后真实激活及线上验证另记，不将原失败运行视为部署成功。
-## 2026-11-16 题库集成候选的回归入口
-
-Backend checks 新增 `career_platform.evaluation`、`career_platform.records`、`career_platform.rag` 与现有 records runtime 的隔离 Django 回归；面试测试匹配 `test_interview*.py`，另执行 `test_rag_feedback.py` 和 `test_json_gateway.py`。前端标准测试自动包含评测页解包响应、错误保留与导出回归。候选不改变镜像发布或生产激活条件。
-
-本轮共享网关变更仍选择完整业务门禁；本地固定验收17项为13通过、4失败，失败均在尚未实现的简历分析501处（resume3、integration1）。专项通过不能解除该门禁，也未跳过固定测试。最新远端结论以当前PR head的Actions为准；真实模型与浏览器证据分别记录在对应实施文档。
-
-## 2026-11-16 简历STAR候选回归
-
-后续简历候选在 Backend checks 的隔离Django组合中加入 `career_platform.resume`，覆盖原文校验、STAR缺项、幂等、用户隔离、旧版本及两个数据库连接的并发应用；固定complete用例和发布条件保持原样。本地完整固定17项已全部通过，组合59项通过，前端113项通过并完成生产构建。该结果只覆盖隔离SQLite和模型替身，不替代Actions MySQL、真实模型或部署验收；前文13/17是题库候选阶段历史快照。
-
-2026-11-16：停用悬浮助手后，前端构建不再要求旧人物GLB存在；容器冒烟改为确认镜像内无GLB，继续验证VAD模型HTTP可读取。其余前后端、数据库与业务门禁保持原验证。
+前端独立激活允许未选中后端产生 skipped，仍须满足 frontend publisher 成功、工作流未取消以及对应分支和部署开关。候选阶段的失败、修复与结果见[流水线历史](archive/2026-ci-delivery-history.md)。

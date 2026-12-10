@@ -1,6 +1,6 @@
 # App 端 API 接入文档
 
-> 核对日期：2026-11-12。代码基线：本 fork `origin/master` 的 `208aae8`，本地 `codex/personal` 已快进到该提交。本文描述该提交实际挂载的后端接口；“已实现”仅表示存在业务实现，不表示当前服务器已部署、已有数据或真实模型已验收。随后按用户要求完成只读 SSH 检查和真实 curl 鉴权链路验证，临时账号已删除；未调用真实模型、未部署或修改服务器配置。**线上目录接口实测仍为501，与本地代码能力不同，联调先看下文线上状态表。**
+> 本文描述仓库中的客户端契约。联调前核对目标环境的 API 地址、认证和数据状态，部署证据见[部署状态](deployment-status.md)。
 
 本文面向 Android、iOS、Flutter、uni-app 等客户端开发者。App 复用 Django API、DRF Token 和现有流式协议，没有独立的 `/app/` 前缀。需求与分工仍以[当前需求方案](career_platform_plan.md)为准。
 
@@ -15,7 +15,7 @@
 - [7. 自由模拟面试与语音](#7-自由模拟面试与语音)
 - [8. 职业路径、招聘查询与建议](#8-职业路径招聘查询与建议)
 - [9. 职业推荐、规划及历史](#9-职业推荐规划及历史)
-- [10. 简历 AI 优化预留接口](#10-简历-ai-优化预留接口)
+- [10. 简历 AI 分析与确认应用](#10-简历-ai-分析与确认应用)
 - [11. 管理员接口](#11-管理员接口)
 - [12. 错误、重试与联调检查](#12-错误重试与联调检查)
 - [13. 代码定位与维护](#13-代码定位与维护)
@@ -26,22 +26,7 @@
 
 由后端交付人员提供当前环境的可访问地址。本文不把开发地址、历史服务器地址写成生产入口。
 
-**当前演示入口（2026-11-12 实测）**：`API_BASE_URL = http://123.207.252.243/api`。公网 `GET /api/users/profile/` 不带 Token 返回预期 JSON 401，响应含 `WWW-Authenticate: Token`。只读 SSH 确认 gateway、frontend、backend 容器均 healthy；gateway 映射宿主 80/48080 到容器8080。服务器本机访问48080同样返回预期401，但本次从开发电脑访问公网48080连接超时，App 联调优先用已确认可达的80端口。以上仅验证网关到后端及匿名鉴权，不覆盖登录后的业务、真实模型、当前运行镜像与代码基线的一致性或HTTPS；当前确认入口使用HTTP。
-
-**线上带 Token 的 curl 实测（2026-11-12）**：使用单次临时虚构账号，依次执行下列请求；未调用模型或创建练习/回答，账号及其 Token 已清理。结果为本次部署快照，不代替以后重新验证。
-
-| 实际请求 | HTTP | 本次结论 |
-| --- | --- | --- |
-| `POST /api/users/auth/register/` | 201 | 返回 user/token |
-| `POST /api/users/auth/login/` | 200 | 返回 user/token |
-| `GET /api/users/profile/`，有效 Token | 200 | 返回当前临时用户，ID 与注册响应一致 |
-| `GET /api/career-platform/catalog/jobs/?page=1&page_size=1` | **501** | FEATURE_NOT_IMPLEMENTED；当前公网入口尚不可联调岗位目录成功态 |
-| `GET /api/career-platform/catalog/questions/?page=1&page_size=1` | **501** | FEATURE_NOT_IMPLEMENTED；当前公网入口尚不可联调题库目录成功态 |
-| `GET /api/career-platform/practice-sessions/?page=1&page_size=1` | 200 | count=0，包含 page/page_size/results |
-| `POST /api/users/auth/logout/` | 200 | 空响应体 |
-| `GET /api/users/profile/`，复用退出后的 Token | 401 | Token 撤销生效 |
-
-上述目录501说明线上行为与本文代码基线不同；尚未核对具体运行镜像版本与差异原因，不能直接断言重启或发布即可修复。正式检索、创建练习、模型反馈、总结、简历读写和其他业务不在本次 curl 成功验收范围。脱敏本机证据为 `.runtime/app-api-curl-20261112-164928.json`（忽略目录，不包含密码或 Token）。
+2026-11-12 的 HTTP、Token 和目录 501 核验为历史快照，原文见[取证入口](archive/2026-implementation-baseline.md#app-接入历史)。
 
 ```text
 API_BASE_URL = https://<后端网关域名>/api
@@ -213,6 +198,10 @@ App 只保存业务 Token；模型、ASR、TTS、数据库凭据留在后端。�
 **数组采用整体替换**：省略数组则保留；传 `[]` 则清空；传非空数组会删掉该类型旧子项并重建，子项 ID 可能变化，不是按 ID 合并。当前普通简历保存不接受版本冲突保护参数，更新会递增 `edit_revision`，不要把它误当作已具备乐观锁。建议保存成功后用完整响应更新本地状态。
 
 DRF 还挂载了 `/api/resumes/` 的 GET/POST 和 `/api/resumes/{id}/` 的 GET/PUT/PATCH/DELETE，均按当前用户过滤；详情删除成功 204。根 GET 被重写为当前简历对象或 404，**不是分页列表**；根 POST 为创建、成功 201，已有单份简历时优先使用 `my/`，避免唯一约束冲突。
+
+### 4.3 文件简历
+
+`GET /api/resumes/uploads/` 列表，`POST` 同路径上传，`DELETE /api/resumes/uploads/{id}/` 删除。列表项包含 `id,file_name,file_url,parsed_degraded,created_at`。上传使用 multipart `file`，接受 PDF/JPG/PNG/WebP，上限 10 MiB。每账号最多两份，超限返回 409 和 `RESUME_UPLOAD_LIMIT`。操作按登录用户隔离，列表不返回解析正文。
 
 ## 5. 岗位、企业和题库目录
 
@@ -409,6 +398,8 @@ feedback 字段：`answer_quote` 为实际回答中的原文片段，`key_points
 
 面试开始、追问、计时、简历文本和复盘对话由客户端组织。后端不提供 `durationMinutes` 字段或自动结束接口，也不会替 App 读取设备上的简历。可先查 `/resumes/my/`，再将需要的摘要加入 message。完整网页兼容提示词见 `frontend/src/features/interview/legacy/implementation.js`。
 
+自由面试可传 `resume_mode=platform|uploaded`，旧请求默认 `platform` 并保留原平台简历上下文。选择 `uploaded` 时传 `uploaded_resume_id`，服务端仅使用当前用户可用的上传解析内容。缺 ID、无记录或越权、解析降级或无内容分别为 400、404、422。SSE 类型不变。
+
 ### 7.2 SSE 帧与完成顺序
 
 ```text
@@ -588,7 +579,7 @@ company-info 对象采用另一套字段：`id,title,company,salary,tags[],jobDe
 | 方法与路径 | 请求/响应 |
 | --- | --- |
 | `GET /api/career-platform/resume-analyses/` | 通用 Query；返回当前用户分页分析列表 |
-| `POST /api/career-platform/resume-analyses/` | 必填 `jd_text`（最大 20000）、`resume_revision>=0`、UUID `request_id`；可选正整数 `job_id`。返回分析详情 |
+| `POST /api/career-platform/resume-analyses/` | 必填 `resume_revision>=0`、UUID `request_id`；可选 `jd_text`（最大 20000）和正整数 `job_id`。无 JD 且无岗位时为通用优化，`matching.version=not-applicable`，匹配、缺项和证据为空。返回分析详情 |
 | `GET /api/career-platform/resume-analyses/{id}/` | UUID id；返回原快照、匹配、缺口和建议；他人记录 404 |
 | `POST /api/career-platform/resume-analyses/{id}/apply/` | `base_revision>=0`、非空 UUID 数组 `accepted_suggestion_ids`、UUID `request_id`；可选 `suggestion_edits` 对象 |
 
